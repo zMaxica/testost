@@ -1,0 +1,367 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+-- === CONFIG เพิ่มสำหรับยา/สกิล ===
+local HP_THRESHOLD     = 0.20    -- เลือด < 20% กินยา
+local MP_THRESHOLD     = 0.20    -- มานา < 20% กินยา
+local CHECK_INTERVAL   = 1.0     -- เช็ค HP/MP ทุกกี่วิ
+local POTION_COOLDOWN  = 1.0     -- กันสแปมกดยา
+local SKILL_RANGE      = 200     -- ระยะที่ถือว่าใกล้พอจะกดสกิล
+local SKILL_COOLDOWN   = 2.0     -- คูลดาวน์สกิล
+local SKILL_HP_GATE    = 0.80    -- ⭐ กดสกิลเฉพาะตอนเลือดเรา < 80%
+
+-- รีโมตปุ่มยา/สกิล (เกมอัปเดตแล้ว)
+local HP_REMOTE = {"u", 18}
+local MP_REMOTE = {"v", 24}
+local SKILL_ARGS = {"o", 186, 2}
+
+local player = Players.LocalPlayer
+
+local function autoGuiClicker()
+	local function clickButton(button)
+		if not button or not button.Visible or button.AbsoluteSize.Magnitude == 0 then return false end
+		local center = button.AbsolutePosition + (button.AbsoluteSize / 2)
+		VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
+		VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0)
+		return true
+	end
+
+	local function clickAtGuiObject(guiObject, offsetX, offsetY)
+		if not guiObject or not guiObject.Visible or guiObject.AbsoluteSize.Magnitude == 0 then return false end
+		offsetX = offsetX or 0
+		offsetY = offsetY or 0
+		local center = guiObject.AbsolutePosition + (guiObject.AbsoluteSize / 2)
+		VirtualInputManager:SendMouseButtonEvent(center.X + offsetX, center.Y + offsetY, 0, true, game, 0)
+		VirtualInputManager:SendMouseButtonEvent(center.X + offsetX, center.Y + offsetY, 0, false, game, 0)
+		return true
+	end
+
+	-- ฟังก์ชันกดปิดหน้าต่าง AFK
+	local function tryCloseAFK()
+		local gui = player:FindFirstChild("PlayerGui")
+		if not gui then return false end
+		local main = gui:FindFirstChild("Main")
+		if not main then return false end
+		local func = main:FindFirstChild("Func")
+		if not func then return false end
+		local afk = func:FindFirstChild("AFK")
+		if not afk or not afk.Visible then return false end
+
+		local afkMain = afk:FindFirstChild("Main")
+		local exit = afkMain and afkMain:FindFirstChild("Exit")
+		local btn = exit and exit:FindFirstChild("TextButton")
+		if btn and btn.Visible then
+			clickAtGuiObject(btn, -185, 10)
+			print("กดปิดหน้าต่าง AFK ครั้งที่ 1 เรียบร้อย")
+			task.wait(1)
+			clickAtGuiObject(btn, 0, 50)
+			print("กดปิดหน้าต่าง AFK ครั้งที่ 2 เรียบร้อย")
+			return true
+		end
+		return false
+	end
+
+	-- ฟังก์ชันกดปิดหน้าต่าง PlayerDetail
+	local function tryClosePlayerDetail()
+		local gui = player:FindFirstChild("PlayerGui")
+		if not gui then return false end
+		local main = gui:FindFirstChild("Main")
+		if not main then return false end
+		local func = main:FindFirstChild("Func")
+		if not func then return false end
+		local playerDetail = func:FindFirstChild("PlayerDetail")
+		if not playerDetail or not playerDetail.Visible then return false end
+
+		local playerDetailMain = playerDetail:FindFirstChild("Main")
+		local exit = playerDetailMain and playerDetailMain:FindFirstChild("Exit")
+		local imageLabel = exit and exit:FindFirstChild("ImageLabel")
+		if imageLabel and imageLabel.Visible then
+			clickAtGuiObject(imageLabel, -190, -20)
+			print("กดปิดหน้าต่าง PlayerDetail ครั้งที่ 1 เรียบร้อย")
+			task.wait(1)
+			clickAtGuiObject(imageLabel, 0, 50)
+			print("กดปิดหน้าต่าง PlayerDetail ครั้งที่ 2 เรียบร้อย")
+			return true
+		end
+		return false
+	end
+
+	task.spawn(function()
+		task.wait(0.1)
+		while true do
+			local gui = player:FindFirstChild("PlayerGui")
+			if gui then
+				local main = gui:FindFirstChild("Main")
+				if main then
+					-- ปิด AFK / PlayerDetail ก่อน
+					local closedAFK = tryCloseAFK()
+					if closedAFK then
+						task.wait(0.1)
+					end
+
+					local closedPlayerDetail = tryClosePlayerDetail()
+					if closedPlayerDetail then
+						task.wait(0.1)
+					end
+
+					-- เริ่มกดปุ่ม Match - แก้ตตรงนี้ ๆ ๆ ๆ ๆ ๆ HomePage
+					local matchBtn = main:FindFirstChild("sPage", true) 
+						and main.HomePage:FindFirstChild("Bottom", true) 
+						and main.HomePage.Bottom:FindFirstChild("Match", true) 
+						and main.HomePage.Bottom.Match:FindFirstChild("Button", true)
+
+					if matchBtn and clickButton(matchBtn) then
+						print("กดปุ่ม Match.Button เรียบร้อย")
+						task.wait(0.1)
+
+						local func = main:FindFirstChild("Func", true)
+						local dungeonMatch = func and func:FindFirstChild("DungeonMatch", true)
+
+						while not (dungeonMatch and dungeonMatch.Visible) do
+							print("รอให้ DungeonMatch.Visible เป็น true...")
+							task.wait(0.1)
+							func = main:FindFirstChild("Func", true)
+							dungeonMatch = func and func:FindFirstChild("DungeonMatch", true)
+						end
+
+						local lockConfirmBtn = dungeonMatch and dungeonMatch.Select and dungeonMatch.Select.Create and dungeonMatch.Select.Create:FindFirstChild("LockConfirmBtn", true)
+						
+						if lockConfirmBtn then
+							if clickButton(lockConfirmBtn) then
+								print("กดปุ่ม LockConfirmBtn ครั้งแรกเรียบร้อย")
+								task.wait(0.1)
+								for i = 1, 10 do
+									if clickAtGuiObject(lockConfirmBtn, 0, 50) then
+										print("กดตำแหน่ง LockConfirmBtn ซ้ำครั้งที่ " .. i)
+									end
+									task.wait(0.1)
+								end
+							end
+						end
+						break
+					end
+				end
+			end
+			task.wait(0.2)
+		end
+	end)
+end
+
+-- === ถ้าอยู่ในแมพต้องกดปุ่ม (PlaceId พิเศษ) ===
+local clickGuiPlaces = {
+	[72607172956362] = true,
+	[113080689665370] = true
+}
+
+-- === MAIN ===
+if clickGuiPlaces[game.PlaceId] then
+	task.wait(20)
+	autoGuiClicker()
+	return
+end
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local WHITELIST = {
+	[9099262333] = true, -- ตัวอย่าง UserId 3327163818
+	[3554868528] = true,
+	[3327163818] = true,
+	[7616001000] = true,
+	[5331640889] = true,
+}
+
+local function teleportIfOtherPlayersExist()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and not WHITELIST[p.UserId] then
+			print("พบผู้เล่นอื่นที่ไม่อยู่ใน whitelist:", p.Name, "(", p.UserId, ")")
+			TeleportService:Teleport(113080689665370)
+			task.wait(5)
+			break
+		end
+	end
+end
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart")
+teleportIfOtherPlayersExist()
+-- ✅ ใช้ UserId แทนชื่อ (ค่าคงที่ ไม่เปลี่ยน)
+
+local MAGNET_RANGE = 250
+local PICKUP_DISTANCE = 1000
+local atualAlvo = nil
+
+local function isDead(humanoid)
+	local healthAttr = humanoid:GetAttribute("health")
+	if healthAttr ~= nil then return healthAttr <= 0 end
+	if humanoid.Health <= 0 then return true end
+	local success, state = pcall(function() return humanoid:GetState() end)
+	return success and (state == Enum.HumanoidStateType.Dead or state == Enum.HumanoidStateType.PlatformStanding)
+end
+
+local function attractCoinsToPlayer()
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("Model") and obj.Name == "1" then
+			local collider = obj:FindFirstChild("Collider")
+			local coin = obj:FindFirstChild("Coin")
+			if collider and coin and (collider.Position - hrp.Position).Magnitude <= PICKUP_DISTANCE then
+				local targetCFrame = hrp.CFrame + Vector3.new(0, 2, 0)
+				collider.CFrame = targetCFrame
+				coin.CFrame     = targetCFrame
+			end
+		end
+	end
+end
+
+local function attractGearToPlayer()
+	local validNames = { Armor = true, Helmet = true, Weapon = true, Any = true }
+	for _, obj in pairs(workspace:GetChildren()) do
+		if validNames[obj.Name] and obj:IsA("Model") then
+			local part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+			if part and (part.Position - hrp.Position).Magnitude <= PICKUP_DISTANCE then
+				part.CFrame = hrp.CFrame + Vector3.new(0, 2, 0)
+			end
+		end
+	end
+end
+
+local function getClosestEnemy()
+	local closest, dist = nil, math.huge
+	for _, stage in pairs(workspace:GetChildren()) do
+		if (stage:IsA("Model") or stage:IsA("Folder")) and tonumber(stage.Name) then
+			if stage.Name == "1359003" then continue end
+			for _, enemy in pairs(stage:GetDescendants()) do
+				if enemy:IsA("Model") and enemy:FindFirstChild("HumanoidRootPart") then
+					local humanoid = enemy:FindFirstChildOfClass("Humanoid")
+					if humanoid and humanoid:GetAttribute("health") and not isDead(humanoid) then
+						local d = (enemy.HumanoidRootPart.Position - hrp.Position).Magnitude
+						if d < dist and d <= MAGNET_RANGE then
+							closest, dist = enemy, d
+						end
+					end
+				end
+			end
+		end
+	end
+	return closest
+end
+
+local function getClosestDropItem()
+	local names = { Coin = true, Armor = true, Helmet = true, Weapon = true, Any = true }
+	local closest, dist = nil, math.huge
+	for _, obj in pairs(workspace:GetChildren()) do
+		if names[obj.Name] and obj:IsA("Model") then
+			local part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+			if part then
+				local d = (part.Position - hrp.Position).Magnitude
+				if d <= MAGNET_RANGE and d < dist then
+					closest, dist = part, d
+				end
+			end
+		end
+	end
+	return closest
+end
+
+local function getNearestNextDoor()
+	local closestCollider, minDist = nil, math.huge
+	for _, model in pairs(workspace:GetChildren()) do
+		if tonumber(model.Name) and model:IsA("Model") then
+			if model.Name == "808008" then continue end
+			for _, obj in pairs(model:GetChildren()) do
+				if obj:IsA("Model") and obj:GetAttribute("Type") == "Next" then
+					local collider = obj:FindFirstChild("Collider")
+					local ti = collider and (collider:FindFirstChildWhichIsA("TouchTransmitter") or collider:FindFirstChild("TouchInterest"))
+					if collider and ti then
+						local dist = (hrp.Position - collider.Position).Magnitude
+						if dist < minDist then
+							closestCollider = collider
+							minDist = dist
+						end
+					end
+				end
+			end
+		end
+	end
+	return closestCollider, minDist
+end
+
+-- ล็อกตัวละครให้อยู่ใต้ศัตรู
+local fixo, giro = nil, nil
+local function travarEmbaixo(alvo)
+	local pos = alvo.HumanoidRootPart.Position
+-- ⬇ ปรับค่านี้เพื่อตั้งระยะยืนใต้ตัวมอน (ตัวเลขมาก = ยืนต่ำลง, น้อย = ยืนใกล้มากขึ้น)
+	local yPos = math.max(pos.Y - 6.5, 5)
+	local finalPos = Vector3.new(pos.X, yPos, pos.Z)
+
+	if fixo then fixo:Destroy() end
+	if giro then giro:Destroy() end
+
+	fixo = Instance.new("BodyPosition", hrp)
+	fixo.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+	fixo.Position = finalPos
+	fixo.D, fixo.P = 1000, 100000
+
+	giro = Instance.new("BodyGyro", hrp)
+	giro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+	giro.CFrame = CFrame.new(finalPos) * CFrame.Angles(math.rad(90), 0, 0)
+	giro.P, giro.D = 3000, 150
+
+	character.Humanoid.PlatformStand = true
+	hrp.CFrame = giro.CFrame
+	atualAlvo = alvo
+end
+
+local function destravar()
+	if fixo then fixo:Destroy() fixo = nil end
+	if giro then giro:Destroy() giro = nil end
+	character.Humanoid.PlatformStand = false
+end
+
+RunService.Stepped:Connect(function()
+	for _, v in ipairs(character:GetDescendants()) do
+		if v:IsA("BasePart") then v.CanCollide = false end
+	end
+
+	if atualAlvo and atualAlvo:FindFirstChild("HumanoidRootPart") then
+		local pos = atualAlvo.HumanoidRootPart.Position - Vector3.new(0, 6.5, 0)
+		if fixo then fixo.Position = pos end
+		if giro then giro.CFrame = CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0) end
+		hrp.CFrame = CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0)
+	end
+end)
+
+-- ====== ส่วน AUTO POTION + AUTO SKILL ======
+-- แปลง "1,234 / 5,678" -> 1234, 5678
+local function parseStat(statLabelOrText)
+	local text
+	if typeof(statLabelOrText) == "Instance" then
+		text = statLabelOrText.Text or statLabelOrText.ContentText
+	else
+		text = statLabelOrText
+	end
+	if not text then return nil, nil end
+	text = tostring(text):gsub(",", ""):gsub("%s+", "")
+	local cur, max = text:match("(%d+)%/(%d+)")
+	if cur and max then return tonumber(cur), tonumber(max) end
+	return nil, nil
+end
+
+-- ดึง label HP/MP จาก UI (ทนต่อโครงสร้าง)
+local function getHpMpLabels()
+	local gui = player:FindFirstChild("PlayerGui"); if not gui then return nil, nil end
+	local main = gui:FindFirstChild("Main"); if not main then return nil, nil end
+	local home = main:FindFirstChild("HomePage", true); if not home then return nil, nil end
+	local bottom = home:FindFirstChild("Bottom", true); if not bottom then return nil, nil end
+
+	local hpLabel = bottom:FindFirstChild("Health", true)
+	hpLabel = hpLabel and hpLabel:FindFirstChild("Num", true)
+	hpLabel = hpLabel and (hpLabel:FindFirstChild("Health", true) or hpLabel:FindFirstChildOfClass("TextLabel"))
+
+	local mpLabel = bottom:FindFirstChild("Mana", true)
+	mpLabel = mpLabel and mpLabel:FindFi
